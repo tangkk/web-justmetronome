@@ -1,4 +1,5 @@
-const CACHE_NAME = 'just-metronome-cache-v16';
+const CACHE_PREFIX = 'just-metronome-cache-';
+const CACHE_NAME = `${CACHE_PREFIX}v17`;
 const ASSETS = [
   './',
   './index.html',
@@ -27,7 +28,10 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
+      .then((cache) => cache.addAll(ASSETS.map((url) => new Request(url, {
+        cache: 'reload',
+        redirect: 'error',
+      }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -35,13 +39,13 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))
+      Promise.all(keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME).map((key) => caches.delete(key)))
     ).then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
+  if (event.request.method !== 'GET' || !event.request.url.startsWith(self.registration.scope)) return;
 
   // Pages go network-first (revalidated, ignoring the 10-minute HTTP cache) so an
   // updated index.html is never hidden behind either cache.
@@ -49,7 +53,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(event.request, { cache: 'no-cache' })
         .then((response) => {
-          if (response && response.status === 200) {
+          if (response && response.status === 200 && !response.redirected) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
           }
@@ -64,7 +68,7 @@ self.addEventListener('fetch', (event) => {
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
       return fetch(event.request).then((response) => {
-        if (!response || response.status !== 200 || response.type === 'opaque') return response;
+        if (!response || response.status !== 200 || response.redirected || response.type === 'opaque') return response;
         const copy = response.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
         return response;
